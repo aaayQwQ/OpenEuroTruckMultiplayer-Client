@@ -23,6 +23,12 @@ LDFLAGS ?=
 LDLIBS ?=
 LDLIBS += $(QT_LIBS)
 
+ifeq ($(OS),Windows_NT)
+  # Keep the MinGW C/C++ runtime out of the portable folder as DLL dependencies.
+  # Windows 便携包静态链接 MinGW C/C++ 运行库。
+  LDFLAGS += -static-libgcc -static-libstdc++
+endif
+
 PROGRAM := oetm-client$(EXEEXT)
 BUILD_DIR := build
 TARGET := $(BUILD_DIR)/$(PROGRAM)
@@ -51,18 +57,35 @@ check: $(TARGET)
 run: $(TARGET)
 	./$(TARGET)
 
-# Stage a portable application directory. Qt runtime deployment is handled
-# by the matching platform tool when it is available (windeployqt/macdeployqt).
-# 整理便携目录；若平台部署工具存在，则一并复制 Qt 运行库。
+# Stage a portable application folder and deploy Qt runtime libraries.
+# 整理便携目录，并调用对应平台的 Qt 部署工具复制运行库。
 package: $(TARGET)
 	rm -rf "$(PACKAGE_DIR)"
 	mkdir -p "$(PACKAGE_DIR)/config" "$(PACKAGE_DIR)/data"
 	cp $(TARGET) "$(PACKAGE_DIR)/"
 	cp config/client.ini.example "$(PACKAGE_DIR)/config/client.ini"
 	cp config/media.ini.example "$(PACKAGE_DIR)/config/media.ini"
-	printf '[Paths]\nPlugins=plugins\n' > "$(PACKAGE_DIR)/qt.conf"
-	if command -v windeployqt >/dev/null 2>&1; then windeployqt --no-translations "$(PACKAGE_DIR)/$(PROGRAM)"; fi
-	if command -v macdeployqt >/dev/null 2>&1; then macdeployqt "$(PACKAGE_DIR)/$(PROGRAM).app"; fi
+	case "$$(uname -s)" in \
+	  MINGW*|MSYS*) \
+	    printf '[Paths]\nPlugins=plugins\n' > "$(PACKAGE_DIR)/qt.conf"; \
+	    if command -v windeployqt >/dev/null 2>&1; then \
+	      windeployqt --no-translations --compiler-runtime "$(PACKAGE_DIR)/$(PROGRAM)"; \
+	    else echo "windeployqt was not found in PATH"; exit 1; fi ;; \
+	  Darwin) \
+	    app="$(PACKAGE_DIR)/OpenEuroTruckMultiplayer.app"; \
+	    mkdir -p "$$app/Contents/MacOS" "$$app/Contents/Resources"; \
+	    mv "$(PACKAGE_DIR)/$(PROGRAM)" "$$app/Contents/MacOS/$(PROGRAM)"; \
+	    mv "$(PACKAGE_DIR)/config" "$$app/Contents/MacOS/config"; \
+	    mv "$(PACKAGE_DIR)/data" "$$app/Contents/MacOS/data"; \
+	    printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<plist version="1.0"><dict><key>CFBundleExecutable</key><string>$(PROGRAM)</string><key>CFBundleIdentifier</key><string>org.opentruckmultiplayer.client</string><key>CFBundleName</key><string>Open Euro Truck Multiplayer</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > "$$app/Contents/Info.plist"; \
+	    if command -v macdeployqt >/dev/null 2>&1; then macdeployqt "$$app" -always-overwrite; \
+	    else echo "macdeployqt was not found in PATH"; exit 1; fi ;; \
+	  Linux*) \
+	    if command -v linuxdeployqt >/dev/null 2>&1; then \
+	      linuxdeployqt "$(PACKAGE_DIR)/$(PROGRAM)" -bundle-non-qt-libs -no-translations; \
+	    else echo "Staged successfully; install Qt 6 Widgets/Network on the target system or add linuxdeployqt for bundled deployment."; fi ;; \
+	  *) echo "Unsupported packaging platform: $$(uname -s)"; exit 1 ;; \
+	esac
 
 install: $(TARGET)
 	install -d "$(DESTDIR)$(PREFIX)/bin"
