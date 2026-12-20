@@ -254,6 +254,8 @@ MainWindow::MainWindow(QWidget *parent)
     }
   loadRemoteArtwork(media.value("artwork/image_url").toString());
 
+  qApp->installEventFilter(this);
+
   setStyleSheet(
       "QMainWindow { background:#111820; color:#e8eef3; }"
       "QWidget { color:#e8eef3; font-family:'Segoe UI',sans-serif; font-size:13px; }"
@@ -937,19 +939,92 @@ void MainWindow::keyReleaseEvent(QKeyEvent *event)
   QMainWindow::keyReleaseEvent(event);
 }
 
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+  QWidget *target = qobject_cast<QWidget *>(watched);
+  if (!target || (target != this && !isAncestorOf(target)))
+    return QMainWindow::eventFilter(watched, event);
+
+  // Centralize hotkeys so they work even when a child widget has focus.
+  // 统一在事件过滤器处理热键，避免焦点位于子控件时 TAB/Y 失效。
+  if (pages_ && pages_->currentIndex() == 3 && socket_
+      && socket_->state() == QAbstractSocket::ConnectedState)
+    {
+      if (event->type() == QEvent::KeyPress)
+        {
+          auto *key = static_cast<QKeyEvent *>(event);
+          if (key->key() == Qt::Key_Tab)
+            {
+              if (!key->isAutoRepeat())
+                {
+                  tabHeld_ = true;
+                  setNearbyPanelVisible(true);
+                }
+              key->accept();
+              return true;
+            }
+          if (key->key() == Qt::Key_Y && !key->isAutoRepeat()
+              && QApplication::focusWidget() != chatInput_)
+            {
+              chatPanel_->setVisible(!chatPanel_->isVisible());
+              if (chatPanel_->isVisible())
+                chatInput_->setFocus();
+              key->accept();
+              return true;
+            }
+          if (key->key() == Qt::Key_Escape)
+            {
+              tabHeld_ = false;
+              setNearbyPanelVisible(false);
+              chatPanel_->hide();
+              key->accept();
+              return true;
+            }
+        }
+      else if (event->type() == QEvent::KeyRelease)
+        {
+          auto *key = static_cast<QKeyEvent *>(event);
+          if (key->key() == Qt::Key_Tab)
+            {
+              if (!key->isAutoRepeat())
+                {
+                  tabHeld_ = false;
+                  setNearbyPanelVisible(false);
+                }
+              key->accept();
+              return true;
+            }
+        }
+    }
+
+  // A right-click is delivered only to the visible TAB player panel.
+  // 鼠标右键只允许作用于已显示的 TAB 玩家列表及其子控件。
+  const QEvent::Type type = event->type();
+  if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonRelease
+      || type == QEvent::MouseButtonDblClick)
+    {
+      auto *mouse = static_cast<QMouseEvent *>(event);
+      if (mouse->button() == Qt::RightButton)
+        {
+          const bool insidePlayerPanel = nearbyPanel_
+              && (target == nearbyPanel_ || nearbyPanel_->isAncestorOf(target));
+          const bool allowed = tabHeld_ && nearbyPanel_
+              && nearbyPanel_->isVisible() && insidePlayerPanel;
+          if (!allowed)
+            return true;
+        }
+    }
+
+  return QMainWindow::eventFilter(watched, event);
+}
+
 void MainWindow::mousePressEvent(QMouseEvent *event)
 {
-  // Right-click is only consumed while the TAB player panel is visible.
-  // 只有 TAB 玩家列表显示期间才接收鼠标右键；其他时候不触发该交互。
-  if (event->button() == Qt::RightButton)
+  if (event->button() == Qt::RightButton
+      && tabHeld_ && nearbyPanel_ && nearbyPanel_->isVisible())
     {
-      if (tabHeld_ && nearbyPanel_ && nearbyPanel_->isVisible())
-        {
-          nearbyList_->setFocus();
-          event->accept();
-        }
-      else
-        event->ignore();
+      nearbyList_->setFocus();
+      event->accept();
       return;
     }
   QMainWindow::mousePressEvent(event);
