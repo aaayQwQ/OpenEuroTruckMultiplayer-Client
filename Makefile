@@ -2,6 +2,10 @@
 # GNU Make 构建文件；不使用 CMake。
 
 CXX ?= c++
+EXEEXT :=
+ifeq ($(OS),Windows_NT)
+  EXEEXT := .exe
+endif
 PKG_CONFIG ?= pkg-config
 QT_PACKAGES := Qt6Widgets Qt6Network
 QT_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(QT_PACKAGES) 2>/dev/null)
@@ -19,7 +23,7 @@ LDFLAGS ?=
 LDLIBS ?=
 LDLIBS += $(QT_LIBS)
 
-PROGRAM := oetm-client
+PROGRAM := oetm-client$(EXEEXT)
 BUILD_DIR := build
 TARGET := $(BUILD_DIR)/$(PROGRAM)
 SOURCES := src/main.cpp src/main_window.cpp
@@ -57,7 +61,7 @@ package: $(TARGET)
 	cp config/client.ini.example "$(PACKAGE_DIR)/config/client.ini"
 	cp config/media.ini.example "$(PACKAGE_DIR)/config/media.ini"
 	printf '[Paths]\nPlugins=plugins\n' > "$(PACKAGE_DIR)/qt.conf"
-	if command -v windeployqt >/dev/null 2>&1; then windeployqt --no-translations "$(PACKAGE_DIR)/$(PROGRAM).exe"; fi
+	if command -v windeployqt >/dev/null 2>&1; then windeployqt --no-translations "$(PACKAGE_DIR)/$(PROGRAM)"; fi
 	if command -v macdeployqt >/dev/null 2>&1; then macdeployqt "$(PACKAGE_DIR)/$(PROGRAM).app"; fi
 
 install: $(TARGET)
