@@ -199,6 +199,17 @@ MainWindow::MainWindow(QWidget *parent)
   loadSettings();
   buildInterface();
 
+  // Leaving the session page must release the TAB overlay and close chat UI.
+  // 离开联机会话页时，必须释放 TAB 玩家面板并关闭聊天界面。
+  connect(pages_, &QStackedWidget::currentChanged, this, [this](int pageIndex) {
+    if (pageIndex != 3)
+      {
+        tabHeld_ = false;
+        setNearbyPanelVisible(false);
+        chatPanel_->hide();
+      }
+  });
+
   socket_ = new QTcpSocket(this);
   pingClock_.start();
   connect(socket_, &QTcpSocket::connected, this, [this]() {
