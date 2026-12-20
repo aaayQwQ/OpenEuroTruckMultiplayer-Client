@@ -1,5 +1,5 @@
-// Open Euro Truck Multiplayer - Wire Protocol & Driver Models
-// 开放欧洲卡车联机 - 网络协议与司机状态模型
+// Open Euro Truck Multiplayer - Wire Protocol, Driver Models & Online Policy
+// 开放欧洲卡车联机 - 网络协议、司机状态模型与线上限制策略
 //
 // Copyright (C) 2026 Open Euro Truck Multiplayer Contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -11,6 +11,28 @@ pub const PROTOCOL_VERSION: &str = "1";
 /// Maximum accepted length of a single incoming line buffer (bytes).
 /// 接收缓冲区单行最大允许字节数。
 pub const MAX_LINE_BYTES: usize = 4096;
+
+/// Online multiplayer restriction policy enforced by OETM (like TruckersMP).
+/// OETM 强制执行的线上联机限制策略（类似 TruckersMP 规则）。
+#[derive(Clone, Copy, Debug)]
+pub struct OnlinePolicy {
+    /// Whether third-party mods are allowed online / 是否允许线上使用 MOD
+    pub mods_allowed: bool,
+    /// Whether the Mod Manager entry should remain visible / 是否显示 MOD 管理器
+    pub mod_manager_visible: bool,
+    /// Whether SCS built-in Convoy multiplayer is enabled / 是否启用游戏内置联运
+    pub convoy_enabled: bool,
+}
+
+impl Default for OnlinePolicy {
+    fn default() -> Self {
+        Self {
+            mods_allowed: false,
+            mod_manager_visible: false,
+            convoy_enabled: false,
+        }
+    }
+}
 
 /// Information about a remote driver shown in the TAB overlay.
 /// 在游戏内 TAB 面板中展示的远端司机信息。
@@ -90,6 +112,11 @@ pub enum ServerEvent {
         player_id: u64,
         server_name: String,
     },
+    Policy {
+        mods_allowed: bool,
+        mod_manager_visible: bool,
+        convoy_enabled: bool,
+    },
     PlayersBegin,
     Player {
         id: u64,
@@ -135,6 +162,11 @@ pub fn parse_server_line(line: &str) -> Option<ServerEvent> {
                 server_name,
             })
         }
+        "POLICY" if fields.len() >= 4 => Some(ServerEvent::Policy {
+            mods_allowed: fields[1] == "1",
+            mod_manager_visible: fields[2] == "1",
+            convoy_enabled: fields[3] == "1",
+        }),
         "PLAYERS_BEGIN" => Some(ServerEvent::PlayersBegin),
         "PLAYER" if fields.len() >= 3 => {
             let id = fields[1].parse::<u64>().ok()?;

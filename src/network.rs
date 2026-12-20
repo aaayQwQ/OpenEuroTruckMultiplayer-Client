@@ -12,7 +12,8 @@ use std::{
 };
 
 use crate::protocol::{
-    parse_server_line, sanitize, DriverInfo, ServerEvent, MAX_LINE_BYTES, PROTOCOL_VERSION,
+    parse_server_line, sanitize, DriverInfo, OnlinePolicy, ServerEvent, MAX_LINE_BYTES,
+    PROTOCOL_VERSION,
 };
 
 /// Active multiplayer connection state inspired by TruckersMP session handling.
@@ -23,6 +24,8 @@ pub struct NetClient {
     pub local_id: Option<u64>,
     pub local_pos: Option<[f64; 3]>,
     pub server_name: String,
+    pub connected_endpoint: Option<String>,
+    pub policy: OnlinePolicy,
     pub status: String,
     pub drivers: BTreeMap<u64, DriverInfo>,
     pub chat: Vec<String>,
@@ -40,6 +43,8 @@ impl Default for NetClient {
             local_id: None,
             local_pos: None,
             server_name: String::new(),
+            connected_endpoint: None,
+            policy: OnlinePolicy::default(),
             status: "Ready".into(),
             drivers: BTreeMap::new(),
             chat: Vec::new(),
@@ -58,9 +63,12 @@ impl NetClient {
         self.stream.is_some()
     }
 
-    /// Connect to a custom `host:port` server and send the initial `HELLO` handshake.
-    /// 连接自定义 `host:port` 服务器并发送 `HELLO` 握手报文。
+    /// Connect (or switch) to a custom `host:port` server and send `HELLO` handshake.
+    /// 连接（或切换至）自定义 `host:port` 服务器并发送 `HELLO` 握手报文。
     pub fn connect(&mut self, label: &str, host: &str, port: u16, nickname: &str) -> bool {
+        if self.stream.is_some() {
+            self.disconnect();
+        }
         let address = format!("{}:{}", host, port);
         let resolved = address
             .to_socket_addrs()
@@ -89,7 +97,9 @@ impl NetClient {
                     self.chat.clear();
                     self.local_id = None;
                     self.ping_ms = None;
+                    self.policy = OnlinePolicy::default();
                     self.server_name = label.to_string();
+                    self.connected_endpoint = Some(address.clone());
                     self.last_ping_sent = Instant::now();
                     self.pending_ping_token = None;
                     self.pending_ping_at = None;
@@ -117,6 +127,7 @@ impl NetClient {
         self.rx_buf.clear();
         self.drivers.clear();
         self.local_id = None;
+        self.connected_endpoint = None;
         self.ping_ms = None;
         self.pending_ping_token = None;
         self.pending_ping_at = None;
@@ -133,6 +144,7 @@ impl NetClient {
                 .is_err()
             {
                 self.stream = None;
+                self.connected_endpoint = None;
                 self.status = "Network write failed".into();
             }
         }
@@ -202,6 +214,7 @@ impl NetClient {
             self.stream = None;
             self.drivers.clear();
             self.local_id = None;
+            self.connected_endpoint = None;
             self.ping_ms = None;
             self.status = "Disconnected".into();
             return true;
@@ -232,6 +245,20 @@ impl NetClient {
                 self.local_id = Some(player_id);
                 self.server_name = server_name.clone();
                 self.status = format!("Connected to {} · ID #{}", server_name, player_id);
+                // Report clean mod status to server (0 = no mods active).
+                // 向服务器报告纯净模组状态（0 = 未启用任何 MOD）。
+                self.send_line("POLICY_CHECK\t0");
+            }
+            ServerEvent::Policy {
+                mods_allowed,
+                mod_manager_visible,
+                convoy_enabled,
+            } => {
+                self.policy = OnlinePolicy {
+                    mods_allowed,
+                    mod_manager_visible,
+                    convoy_enabled,
+                };
             }
             ServerEvent::PlayersBegin => {
                 self.drivers.clear();

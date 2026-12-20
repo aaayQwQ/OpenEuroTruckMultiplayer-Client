@@ -25,19 +25,30 @@ enum Page {
     Session,
 }
 
+/// Active sub-tab inside the in-game TAB overlay.
+/// 游戏内 TAB 面板内部的子标签页（附近司机 / 服务器列表）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OverlayTab {
+    Drivers,
+    Servers,
+}
+
 /// Main desktop application state.
 /// 客户端主应用状态。
 struct ClientApp {
     settings: Settings,
     root: PathBuf,
     page: Page,
+    overlay_tab: OverlayTab,
     selected: usize,
     name_edit: String,
     host_edit: String,
     port_edit: String,
     direct_addr_edit: String,
+    overlay_addr_edit: String,
     game_dir_edit: String,
     chat_input: String,
+    detected_mods: usize,
     net: NetClient,
     tab_visible: bool,
     chat_visible: bool,
@@ -51,18 +62,22 @@ impl ClientApp {
             .unwrap_or_else(|| PathBuf::from("."));
         let settings = config::load(&root);
         let game_dir_edit = settings.game_dir.clone();
+        let detected_mods = launcher::count_local_mods();
 
         Self {
             settings,
             root,
             page: Page::Overview,
+            overlay_tab: OverlayTab::Drivers,
             selected: 0,
             name_edit: String::new(),
             host_edit: "127.0.0.1".into(),
             port_edit: "27015".into(),
             direct_addr_edit: "127.0.0.1:27015".into(),
+            overlay_addr_edit: "127.0.0.1:27015".into(),
             game_dir_edit,
             chat_input: String::new(),
+            detected_mods,
             net: NetClient::default(),
             tab_visible: false,
             chat_visible: false,
@@ -73,72 +88,82 @@ impl ClientApp {
         config::save(&self.root, &self.settings);
     }
 
-    fn connect_selected(&mut self) {
-        if self.selected >= self.settings.servers.len() {
-            return;
-        }
-        let entry = self.settings.servers[self.selected].clone();
+    fn connect_entry(&mut self, entry: ServerEntry) {
         if self
             .net
             .connect(&entry.name, &entry.host, entry.port, &self.settings.nickname)
         {
             self.page = Page::Session;
             self.tab_visible = true;
+            self.overlay_tab = OverlayTab::Drivers;
         }
     }
 
-    fn connect_direct(&mut self) {
-        let Some((host, port)) = parse_host_port(&self.direct_addr_edit) else {
+    fn connect_selected(&mut self) {
+        if self.selected >= self.settings.servers.len() {
+            return;
+        }
+        let entry = self.settings.servers[self.selected].clone();
+        self.connect_entry(entry);
+    }
+
+    fn connect_direct_from(&mut self, addr_text: &str) {
+        let Some((host, port)) = parse_host_port(addr_text) else {
             self.net.status = "Invalid format. Use IP:PORT (e.g. 127.0.0.1:27015)".into();
             return;
         };
         let label = format!("{}:{}", host, port);
-        if self
-            .net
-            .connect(&label, &host, port, &self.settings.nickname)
-        {
-            self.page = Page::Session;
-            self.tab_visible = true;
-        }
+        self.connect_entry(ServerEntry {
+            name: label,
+            host,
+            port,
+        });
     }
 
     fn launch_game(&mut self) {
         self.settings.game_dir = self.game_dir_edit.trim().to_string();
         self.save_settings();
+        self.detected_mods = launcher::count_local_mods();
         match launcher::launch_ets2(&self.settings.game_dir) {
             Ok(msg) => self.net.status = msg,
             Err(err) => self.net.status = err,
         }
     }
 
-    /// Render the multi-language in-game TAB nearby-drivers window (EN / 中文).
-    /// 渲染支持中英文切换的游戏内 TAB 附近司机面板。
+    /// Render the multi-language in-game TAB overlay (EN / 中文).
+    /// Supports both Nearby Drivers AND In-Game Server Selection / Switching.
+    /// 渲染支持中英文切换的游戏内 TAB 面板，包含附近司机与游戏内服务器选择/切换。
     fn draw_tab_window(&mut self, ctx: &egui::Context) {
         let strings = tab_strings(self.settings.tab_language);
-        let drivers = self.net.sorted_drivers();
         let ping_display = self
             .net
             .ping_ms
             .map(|p| format!("{} ms", p))
             .unwrap_or_else(|| "--".into());
 
+        // Copy data needed across UI closures to avoid borrow conflicts.
+        let saved_servers = self.settings.servers.clone();
+        let active_endpoint = self.net.connected_endpoint.clone();
+        let mut pending_switch: Option<ServerEntry> = None;
+        let mut pending_direct: Option<String> = None;
+
         egui::Window::new(strings.window_title)
             .collapsible(false)
             .resizable(true)
-            .default_width(460.0)
+            .default_width(520.0)
             .show(ctx, |ui| {
+                // Header bar: active server, ping, and EN/中文 toggle.
+                // 顶部栏：当前服务器、延迟与中英文切换按钮。
                 ui.horizontal(|ui| {
                     ui.label(format!(
                         "{}: {}",
                         strings.server_label, self.net.server_name
                     ));
                     ui.separator();
-                    ui.label(format!("{}: {}", strings.nearby_count, drivers.len()));
+                    ui.label(format!("{}: {}", strings.nearby_count, self.net.drivers.len()));
                     ui.separator();
                     ui.label(format!("{}: {}", strings.col_ping, ping_display));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Language toggle inside the TAB overlay (EN / 中文).
-                        // TAB 面板内置语言切换（英文 / 中文）。
                         if ui
                             .button(format!(
                                 "{}: {}",
@@ -155,41 +180,135 @@ impl ClientApp {
 
                 ui.separator();
 
-                if drivers.is_empty() {
-                    ui.label(strings.empty_list);
-                } else {
-                    egui::Grid::new("nearby_drivers_grid")
-                        .num_columns(4)
-                        .striped(true)
-                        .min_col_width(60.0)
-                        .show(ui, |ui| {
-                            ui.strong(strings.col_id);
-                            ui.strong(strings.col_driver);
-                            ui.strong(strings.col_distance);
-                            ui.strong(strings.col_ping);
-                            ui.end_row();
+                // Policy bar: Mod Manager is completely hidden; SCS Convoy is greyed out/disabled.
+                // 策略栏：MOD 管理器已隐藏且线上禁 MOD；内置联运按钮置灰禁用。
+                ui.horizontal(|ui| {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(230, 175, 70),
+                        strings.mods_forbidden_badge,
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Intentionally greyed out & non-interactive (no SCS Convoy online).
+                        // 刻意置灰禁用，不可点击（线上禁用游戏内联运功能）。
+                        ui.add_enabled(false, egui::Button::new(strings.convoy_disabled_btn));
+                    });
+                });
 
-                            for driver in drivers {
-                                ui.label(format!("#{}", driver.id));
-                                ui.label(&driver.name);
-                                let dist = driver
-                                    .distance_m
-                                    .map(|m| format!("{:.0} m", m))
-                                    .unwrap_or_else(|| "--".into());
-                                ui.label(dist);
-                                let dping = driver
-                                    .ping_ms
-                                    .map(|p| format!("{} ms", p))
-                                    .unwrap_or_else(|| ping_display.clone());
-                                ui.label(dping);
-                                ui.end_row();
+                ui.separator();
+
+                // Sub-tabs: Nearby Drivers | Server List.
+                // 子标签页：附近司机 | 服务器列表。
+                ui.horizontal(|ui| {
+                    if ui
+                        .selectable_label(
+                            self.overlay_tab == OverlayTab::Drivers,
+                            strings.tab_drivers,
+                        )
+                        .clicked()
+                    {
+                        self.overlay_tab = OverlayTab::Drivers;
+                    }
+                    if ui
+                        .selectable_label(
+                            self.overlay_tab == OverlayTab::Servers,
+                            strings.tab_servers,
+                        )
+                        .clicked()
+                    {
+                        self.overlay_tab = OverlayTab::Servers;
+                    }
+                });
+
+                ui.add_space(6.0);
+
+                match self.overlay_tab {
+                    OverlayTab::Drivers => {
+                        let drivers = self.net.sorted_drivers();
+                        if drivers.is_empty() {
+                            ui.label(strings.empty_list);
+                        } else {
+                            egui::Grid::new("nearby_drivers_grid")
+                                .num_columns(4)
+                                .striped(true)
+                                .min_col_width(68.0)
+                                .show(ui, |ui| {
+                                    ui.strong(strings.col_id);
+                                    ui.strong(strings.col_driver);
+                                    ui.strong(strings.col_distance);
+                                    ui.strong(strings.col_ping);
+                                    ui.end_row();
+
+                                    for driver in drivers {
+                                        ui.label(format!("#{}", driver.id));
+                                        ui.label(&driver.name);
+                                        let dist = driver
+                                            .distance_m
+                                            .map(|m| format!("{:.0} m", m))
+                                            .unwrap_or_else(|| "--".into());
+                                        ui.label(dist);
+                                        let dping = driver
+                                            .ping_ms
+                                            .map(|p| format!("{} ms", p))
+                                            .unwrap_or_else(|| ping_display.clone());
+                                        ui.label(dping);
+                                        ui.end_row();
+                                    }
+                                });
+                        }
+                    }
+                    OverlayTab::Servers => {
+                        if saved_servers.is_empty() {
+                            ui.label(strings.empty_servers);
+                        } else {
+                            egui::ScrollArea::vertical()
+                                .max_height(180.0)
+                                .show(ui, |ui| {
+                                    for server in &saved_servers {
+                                        let ep = format!("{}:{}", server.host, server.port);
+                                        let is_current = active_endpoint.as_deref() == Some(ep.as_str());
+                                        ui.horizontal(|ui| {
+                                            ui.label(format!("{} ({})", server.name, ep));
+                                            ui.with_layout(
+                                                egui::Layout::right_to_left(egui::Align::Center),
+                                                |ui| {
+                                                    if is_current {
+                                                        ui.add_enabled(
+                                                            false,
+                                                            egui::Button::new(strings.current_badge),
+                                                        );
+                                                    } else if ui.button(strings.switch_btn).clicked()
+                                                    {
+                                                        pending_switch = Some(server.clone());
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    }
+                                });
+                        }
+
+                        ui.separator();
+                        // Quick custom IP:Port connect right from the in-game overlay.
+                        // 支持在游戏内 TAB 面板直接输入 IP:端口 切换或连接服务器。
+                        ui.horizontal(|ui| {
+                            ui.label(strings.direct_label);
+                            ui.text_edit_singleline(&mut self.overlay_addr_edit);
+                            if ui.button(strings.connect_btn).clicked() {
+                                pending_direct = Some(self.overlay_addr_edit.clone());
                             }
                         });
+                    }
                 }
 
                 ui.separator();
                 ui.small(strings.footer_hint);
             });
+
+        if let Some(entry) = pending_switch {
+            self.connect_entry(entry);
+        } else if let Some(addr) = pending_direct {
+            self.connect_direct_from(&addr);
+        }
     }
 }
 
@@ -200,20 +319,17 @@ impl eframe::App for ClientApp {
             self.chat_visible = false;
         }
 
-        // TAB is an edge-triggered global toggle for the nearby drivers overlay.
-        // TAB 键为附近司机覆盖面板的边沿触发开关，按住不会反复闪烁。
-        if self.page == Page::Session
-            && self.net.is_connected()
-            && ctx.input(|i| i.key_pressed(egui::Key::Tab))
-        {
+        // TAB is an edge-triggered global toggle for the in-game overlay.
+        // TAB 键为游戏内覆盖面板的边沿触发开关，按住不会反复闪烁。
+        if self.page == Page::Session && ctx.input(|i| i.key_pressed(egui::Key::Tab)) {
             self.tab_visible = !self.tab_visible;
             if !self.tab_visible {
                 self.chat_visible = false;
             }
         }
 
-        // Y toggles the in-game chat window.
-        // Y 键用于打开或关闭聊天窗口。
+        // Y toggles the in-game chat window when connected.
+        // 连接后按 Y 键打开或关闭聊天窗口。
         if self.page == Page::Session
             && self.net.is_connected()
             && ctx.input(|i| i.key_pressed(egui::Key::Y))
@@ -221,9 +337,11 @@ impl eframe::App for ClientApp {
             self.chat_visible = !self.chat_visible;
         }
 
+        // NOTE: Mod Manager entry is intentionally omitted/hidden in OETM online client.
+        // 注意：按要求 OETM 联机客户端完全隐藏/关闭 MOD 管理器入口。
         egui::SidePanel::left("navigation")
             .resizable(false)
-            .default_width(200.0)
+            .default_width(205.0)
             .show(ctx, |ui| {
                 ui.add_space(18.0);
                 ui.heading("OETM");
@@ -241,14 +359,19 @@ impl eframe::App for ClientApp {
                     }
                 }
 
-                ui.add_space(24.0);
+                ui.add_space(12.0);
+                // SCS Convoy built-in multiplayer is visibly greyed out & disabled.
+                // 游戏内自带的联运功能（SCS Convoy）置灰禁用。
+                ui.add_enabled(false, egui::Button::new("SCS Convoy (Disabled)"));
+
+                ui.add_space(20.0);
                 if ui.button("Launch ETS2").clicked() {
                     self.launch_game();
                 }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     ui.small("GNU GPL-3.0-or-later");
-                    ui.small("Open Euro Truck Multiplayer");
+                    ui.small("Mods: Forbidden Online");
                 });
             });
 
@@ -263,12 +386,23 @@ impl eframe::App for ClientApp {
 
             match self.page {
                 Page::Overview => {
-                    ui.add_space(16.0);
+                    ui.add_space(14.0);
                     ui.heading("OPEN ROAD. REAL DRIVERS.");
                     ui.label(
                         "Community multiplayer client for Euro Truck Simulator 2 inspired by TruckersMP.",
                     );
-                    ui.add_space(16.0);
+                    ui.add_space(10.0);
+                    ui.colored_label(
+                        egui::Color32::from_rgb(230, 175, 70),
+                        "Online Policy: Mods are forbidden (Mod Manager hidden) · SCS Convoy disabled.",
+                    );
+                    if self.detected_mods > 0 {
+                        ui.small(format!(
+                            "Warning: {} mod file(s) found in Documents/Euro Truck Simulator 2/mod. Do not enable them online.",
+                            self.detected_mods
+                        ));
+                    }
+                    ui.add_space(14.0);
                     ui.label(format!("Saved servers: {}", self.settings.servers.len()));
                     ui.label(format!("Status: {}", self.net.status));
                     ui.add_space(12.0);
@@ -276,7 +410,8 @@ impl eframe::App for ClientApp {
                         ui.label("Direct IP:Port");
                         ui.text_edit_singleline(&mut self.direct_addr_edit);
                         if ui.button("Connect").clicked() {
-                            self.connect_direct();
+                            let addr = self.direct_addr_edit.clone();
+                            self.connect_direct_from(&addr);
                         }
                     });
                     ui.add_space(12.0);
@@ -290,6 +425,7 @@ impl eframe::App for ClientApp {
                         if ui.button("Launch ETS2").clicked() {
                             self.launch_game();
                         }
+                        ui.add_enabled(false, egui::Button::new("SCS Convoy"));
                     });
                 }
                 Page::Servers => {
@@ -299,7 +435,8 @@ impl eframe::App for ClientApp {
                         ui.label("Direct IP:Port");
                         ui.text_edit_singleline(&mut self.direct_addr_edit);
                         if ui.button("Connect").clicked() {
-                            self.connect_direct();
+                            let addr = self.direct_addr_edit.clone();
+                            self.connect_direct_from(&addr);
                         }
                     });
                     ui.separator();
@@ -393,16 +530,23 @@ impl eframe::App for ClientApp {
                             self.save_settings();
                         }
                     });
-                    ui.add_space(12.0);
+                    ui.add_space(10.0);
+                    ui.colored_label(
+                        egui::Color32::from_rgb(230, 175, 70),
+                        "Online Restrictions: Mod Manager is hidden & mods are forbidden online. SCS Convoy is disabled.",
+                    );
+                    ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         if ui.button("Save Settings").clicked() {
                             self.settings.game_dir = self.game_dir_edit.trim().to_string();
                             self.save_settings();
+                            self.detected_mods = launcher::count_local_mods();
                             self.net.status = "Settings saved".into();
                         }
                         if ui.button("Launch ETS2").clicked() {
                             self.launch_game();
                         }
+                        ui.add_enabled(false, egui::Button::new("SCS Convoy"));
                     });
                     ui.add_space(8.0);
                     let dir_ok = launcher::find_ets2_executable(&self.game_dir_edit).is_some();
@@ -425,6 +569,10 @@ impl eframe::App for ClientApp {
                         self.net.drivers.len(),
                         ping_text
                     ));
+                    ui.colored_label(
+                        egui::Color32::from_rgb(230, 175, 70),
+                        "Mod Manager: Hidden (Mods Forbidden Online)",
+                    );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui.button("Disconnect").clicked() {
@@ -439,9 +587,16 @@ impl eframe::App for ClientApp {
                         if ui.button("Toggle TAB").clicked() {
                             self.tab_visible = !self.tab_visible;
                         }
+                        if ui.button("Server List").clicked() {
+                            self.tab_visible = true;
+                            self.overlay_tab = OverlayTab::Servers;
+                        }
                         if ui.button("Toggle Chat").clicked() {
                             self.chat_visible = !self.chat_visible;
                         }
+                        // SCS Convoy button intentionally greyed out / disabled.
+                        // 游戏内联运按钮刻意置灰禁用。
+                        ui.add_enabled(false, egui::Button::new("SCS Convoy"));
                     });
 
                     if self.tab_visible {
