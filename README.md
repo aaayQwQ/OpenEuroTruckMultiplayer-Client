@@ -75,3 +75,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md). Keep the client lightweight, document p
 ## License / 许可证
 
 GNU General Public License version 3 or later. See [COPYING](COPYING).
+
+## Related repository / 关联仓库
+
+- Server: [OpenEuroTruckMultiplayer-Server](https://github.com/aaayQwQ/OpenEuroTruckMultiplayer-Server)
