@@ -8,11 +8,7 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - name: Configure Git SHA-256 object format
-        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
-        with:
-          ref: main
       - name: Install Qt 6
         run: |
           sudo apt-get update
@@ -22,16 +18,11 @@ jobs:
           make
           make check
           make package
-          make package
 
   windows:
     runs-on: windows-latest
     steps:
-      - name: Configure Git SHA-256 object format
-        run: git config --global init.defaultObjectFormat sha256
       - uses: actions/checkout@v4
-        with:
-          ref: main
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -47,3 +38,10 @@ jobs:
           make
           make check
           make package
+      - name: Upload Windows x64 portable client
+        uses: actions/upload-artifact@v4
+        with:
+          name: OETM-Client-Windows-x64
+          path: dist/OpenEuroTruckMultiplayer-Client/
+          if-no-files-found: error
+          retention-days: 30
