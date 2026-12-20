@@ -66,6 +66,20 @@ QString cleanProtocolField(QString value)
   return value.trimmed();
 }
 
+QString limitUtf8Bytes(const QString &value, qsizetype maximumBytes)
+{
+  QByteArray encoded = value.toUtf8();
+  if (encoded.size() <= maximumBytes)
+    return value;
+
+  // Never cut a multi-byte UTF-8 character in the middle.
+  // 截断 UTF-8 字节长度时，不能把一个多字节字符切成乱码。
+  qsizetype length = maximumBytes;
+  while (length > 0 && (static_cast<unsigned char>(encoded.at(length)) & 0xC0U) == 0x80U)
+    --length;
+  return QString::fromUtf8(encoded.constData(), static_cast<int>(length));
+}
+
 QLabel *makeMutedLabel(const QString &text)
 {
   auto *label = new QLabel(text);
@@ -214,7 +228,7 @@ MainWindow::MainWindow(QWidget *parent)
   pingClock_.start();
   connect(socket_, &QTcpSocket::connected, this, [this]() {
     setConnectionStatus(tr("Connected · sending handshake"));
-    const QString safeNickname = cleanProtocolField(nickname_);
+    const QString safeNickname = limitUtf8Bytes(cleanProtocolField(nickname_), 32);
     sendProtocolLine("HELLO\t1\t" + safeNickname);
     pages_->setCurrentIndex(3);
     appendChatLine(tr("Connecting to %1:%2 …").arg(activeHost_).arg(activePort_));
@@ -366,17 +380,23 @@ void MainWindow::loadSettings()
       settings.endArray();
       settings.sync();
     }
-  nickname_ = settings.value("profile/nickname", "Driver").toString();
+  nickname_ = limitUtf8Bytes(
+      cleanProtocolField(settings.value("profile/nickname", "Driver").toString()), 32);
+  if (nickname_.isEmpty())
+    nickname_ = "Driver";
   gameDirectory_ = settings.value("game/directory", "").toString();
 
-  const int count = settings.beginReadArray("servers");
+  const int count = std::min(settings.beginReadArray("servers"), 512);
   for (int index = 0; index < count; ++index)
     {
       settings.setArrayIndex(index);
       ServerProfile profile;
       profile.name = settings.value("name").toString();
       profile.host = settings.value("host").toString();
-      profile.port = static_cast<quint16>(settings.value("port", 27015).toUInt());
+      bool validPort = false;
+      const uint configuredPort = settings.value("port", 27015).toUInt(&validPort);
+      profile.port = (validPort && configuredPort >= 1 && configuredPort <= 65535)
+          ? static_cast<quint16>(configuredPort) : 0;
       if (!profile.host.isEmpty() && profile.port != 0)
         servers_.push_back(profile);
     }
@@ -921,6 +941,12 @@ void MainWindow::sendChatInput()
   if (text.isEmpty())
     return;
 
+  if (text.toUtf8().size() > 500)
+    {
+      appendChatLine(tr("Message rejected: the server limit is 500 UTF-8 bytes."));
+      return;
+    }
+
   if (text.startsWith('/'))
     {
       executeChatCommand(text);
@@ -1165,7 +1191,8 @@ void MainWindow::mousePressEvent(QMouseEvent *event)
 void MainWindow::saveGamePath()
 {
   gameDirectory_ = gamePathEdit_->text().trimmed();
-  const QString enteredNickname = cleanProtocolField(nicknameEdit_->text());
+  const QString enteredNickname =
+      limitUtf8Bytes(cleanProtocolField(nicknameEdit_->text()), 32);
   if (!enteredNickname.isEmpty())
     nickname_ = enteredNickname;
   saveSettings();
