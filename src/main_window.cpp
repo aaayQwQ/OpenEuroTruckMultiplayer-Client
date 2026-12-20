@@ -9,6 +9,8 @@
 #include "main_window.hpp"
 
 #include <QApplication>
+#include <QBuffer>
+#include <QImageReader>
 #include <QAbstractSocket>
 #include <QElapsedTimer>
 #include <QAbstractItemView>
@@ -1111,6 +1113,20 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
               && nearbyPanel_->isVisible() && insidePlayerPanel;
           if (!allowed)
             return true;
+
+          // Right-click selects a player only while the TAB panel is visible.
+          // 只有 TAB 面板显示时，右键才会聚焦并选择玩家条目。
+          if (type == QEvent::MouseButtonPress)
+            {
+              nearbyList_->setFocus(Qt::MouseFocusReason);
+              const QPoint listPosition =
+                  nearbyList_->mapFromGlobal(mouse->globalPosition().toPoint());
+              if (QListWidgetItem *item = nearbyList_->itemAt(listPosition))
+                nearbyList_->setCurrentItem(item);
+              event->accept();
+              return true;
+            }
+          return true;
         }
     }
 
@@ -1203,7 +1219,9 @@ void MainWindow::loadRemoteArtwork(const QString &url)
 
   QNetworkReply *reply = network_->get(request);
   constexpr qsizetype maximumArtworkSize = 12 * 1024 * 1024;
+  constexpr qint64 maximumArtworkPixels = 33554432;
   auto imageData = std::make_shared<QByteArray>();
+  reply->setReadBufferSize(maximumArtworkSize);
 
   // Stream the image into a bounded buffer; do not trust a remote Content-Length.
   // 图片采用有上限的流式读取，不信任远端提供的 Content-Length。
@@ -1217,13 +1235,28 @@ void MainWindow::loadRemoteArtwork(const QString &url)
   // 远端图片服务器无响应时，12 秒后终止请求。
   QTimer::singleShot(12000, reply, &QNetworkReply::abort);
 
-  connect(reply, &QNetworkReply::finished, this, [this, reply, imageData]() {
+  connect(reply, &QNetworkReply::finished, this,
+          [this, reply, imageData]() {
+    imageData->append(reply->readAll());
     if (reply->error() == QNetworkReply::NoError
         && imageData->size() <= maximumArtworkSize)
       {
-        QPixmap artwork;
-        if (artwork.loadFromData(*imageData))
-          banner_->setArtwork(artwork);
+        // Reject oversized dimensions before decoding to avoid image bombs.
+        // 解码前检查图像尺寸，避免压缩图片展开后占用异常内存。
+        QBuffer buffer(imageData.get());
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer);
+        const QSize imageSize = reader.size();
+        const qint64 pixels = static_cast<qint64>(imageSize.width())
+            * static_cast<qint64>(imageSize.height());
+        if (imageSize.isValid() && imageSize.width() <= 8192
+            && imageSize.height() <= 8192
+            && pixels > 0 && pixels <= maximumArtworkPixels)
+          {
+            const QImage image = reader.read();
+            if (!image.isNull())
+              banner_->setArtwork(QPixmap::fromImage(image));
+          }
       }
     reply->deleteLater();
   });
