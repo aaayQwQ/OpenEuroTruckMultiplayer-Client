@@ -744,6 +744,7 @@ void MainWindow::connectToServer(const ServerProfile &server)
   if (socket_->state() != QAbstractSocket::UnconnectedState)
     socket_->abort();
 
+  const quint64 attempt = ++connectionAttempt_;
   activeServerName_ = server.name;
   activeHost_ = server.host;
   activePort_ = server.port;
@@ -758,6 +759,15 @@ void MainWindow::connectToServer(const ServerProfile &server)
   appendChatLine(tr("Opening TCP connection to %1:%2").arg(server.host).arg(server.port));
   pages_->setCurrentIndex(3);
   socket_->connectToHost(server.host, server.port);
+  QTimer::singleShot(12000, socket_, [this, attempt]() {
+    if (attempt == connectionAttempt_
+        && socket_->state() == QAbstractSocket::ConnectingState)
+      {
+        setConnectionStatus(tr("Connection timed out"));
+        appendChatLine(tr("Connection timed out. Check the address and port."));
+        socket_->abort();
+      }
+  });
   writeLog("Connecting to " + server.host + ":" + QString::number(server.port));
 }
 
@@ -788,7 +798,15 @@ void MainWindow::handleServerLine(const QString &line)
   const QString type = fields[0];
   if (type == "WELCOME" && fields.size() >= 4)
     {
-      playerId_ = fields[2].toUInt();
+      bool validId = false;
+      const quint32 acceptedId = fields[2].toUInt(&validId);
+      if (!validId || acceptedId == 0)
+        {
+          writeLog("Server sent an invalid player identifier.");
+          socket_->abort();
+          return;
+        }
+      playerId_ = acceptedId;
       activeServerName_ = fields[3];
       setConnectionStatus(tr("Connected to %1").arg(activeServerName_));
       appendChatLine(tr("Connected as %1 · player ID %2").arg(nickname_).arg(playerId_));
@@ -817,7 +835,10 @@ void MainWindow::handleServerLine(const QString &line)
     }
   else if (type == "JOIN" && fields.size() >= 3)
     {
-      const quint32 id = fields[1].toUInt();
+      bool validId = false;
+      const quint32 id = fields[1].toUInt(&validId);
+      if (!validId || id == 0)
+        return;
       players_.insert(id, fields[2]);
       appendChatLine(tr("%1 joined the server.").arg(fields[2]));
       if (tabHeld_)
@@ -829,7 +850,10 @@ void MainWindow::handleServerLine(const QString &line)
     }
   else if (type == "LEAVE" && fields.size() >= 2)
     {
-      const quint32 id = fields[1].toUInt();
+      bool validId = false;
+      const quint32 id = fields[1].toUInt(&validId);
+      if (!validId || id == 0)
+        return;
       const QString name = players_.take(id);
       appendChatLine(name.isEmpty()
           ? tr("A driver left the server.")
@@ -1140,7 +1164,9 @@ void MainWindow::launchGame()
     root.filePath("bin/win_x64/eurotrucks2.exe"),
     root.filePath("bin/win_x86/eurotrucks2.exe"),
     root.filePath("bin/linux_x64/eurotrucks2"),
-    root.filePath("bin/linux_x86/eurotrucks2")
+    root.filePath("bin/linux_x86/eurotrucks2"),
+    root.filePath("Euro Truck Simulator 2.app/Contents/MacOS/eurotrucks2"),
+    root.filePath("Contents/MacOS/eurotrucks2")
   };
 
   QString executable;
