@@ -459,7 +459,12 @@ QWidget *MainWindow::buildHomePage()
   layout->addLayout(cards);
 
   auto *buttons = new QHBoxLayout();
-  auto *manage = makeActionButton(tr("Manage servers"));
+  auto *addServer = makeActionButton(tr("Add server"));
+  connect(addServer, &QPushButton::clicked, this, [this]() {
+    showServerDialog();
+    pages_->setCurrentIndex(1);
+  });
+  auto *manage = makeActionButton(tr("Manage servers"), "secondaryButton");
   connect(manage, &QPushButton::clicked, this, [this]() {
     pages_->setCurrentIndex(1);
   });
@@ -467,6 +472,7 @@ QWidget *MainWindow::buildHomePage()
   connect(settings, &QPushButton::clicked, this, [this]() {
     pages_->setCurrentIndex(2);
   });
+  buttons->addWidget(addServer);
   buttons->addWidget(manage);
   buttons->addWidget(settings);
   buttons->addStretch();
