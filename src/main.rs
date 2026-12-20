@@ -1,5 +1,5 @@
-// Open Euro Truck Multiplayer - Client Entry Point
-// 开放欧洲卡车联机 - 客户端程序入口
+// Open Euro Truck Multiplayer - Client Entry Point (Pure Rust std)
+// 开放欧洲卡车联机 - 客户端程序入口（纯 Rust 标准库，零第三方依赖）
 //
 // Copyright (C) 2026 Open Euro Truck Multiplayer Contributors
 // This program is free software: you can redistribute it and/or modify
@@ -17,6 +17,6 @@ mod network;
 mod overlay_bridge;
 mod protocol;
 
-fn main() -> eframe::Result<()> {
-    app::run()
+fn main() {
+    app::run();
 }

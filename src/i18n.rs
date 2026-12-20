@@ -1,14 +1,12 @@
-// Open Euro Truck Multiplayer - TAB Overlay Localization (zh / en)
-// 开放欧洲卡车联机 - 游戏内 TAB 面板多语言模块（中文 / 英文）
+// Open Euro Truck Multiplayer - TAB Overlay Localization (zh / en, Pure Rust std)
+// 开放欧洲卡车联机 - 游戏内 TAB 面板多语言模块（中文 / 英文，纯 Rust 标准库）
 //
 // Copyright (C) 2026 Open Euro Truck Multiplayer Contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use serde::{Deserialize, Serialize};
-
 /// Supported languages for the in-game TAB overlay.
 /// 游戏内 TAB 面板支持的语言。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TabLanguage {
     #[default]
     En,
@@ -16,8 +14,18 @@ pub enum TabLanguage {
 }
 
 impl TabLanguage {
-    /// Short display label used on the language switcher button.
+    /// Machine-readable language code used in config/snapshots.
+    /// 用于配置文件与快照的语言代码。
+    pub fn code(self) -> &'static str {
+        match self {
+            TabLanguage::En => "en",
+            TabLanguage::Zh => "zh",
+        }
+    }
+
+    /// Short display label used on the language switcher.
     /// 语言切换按钮上的简短标签。
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             TabLanguage::En => "EN",
@@ -27,6 +35,7 @@ impl TabLanguage {
 
     /// Toggle between English and Simplified Chinese.
     /// 在英文与简体中文之间切换。
+    #[allow(dead_code)]
     pub fn toggle(self) -> Self {
         match self {
             TabLanguage::En => TabLanguage::Zh,
@@ -35,8 +44,9 @@ impl TabLanguage {
     }
 }
 
-/// Localized strings for the in-game TAB panel (drivers, server switcher, policies).
-/// 游戏内 TAB 面板的本地化文案集合（附近司机、服务器切换、线上限制策略）。
+/// Localized strings for the in-game TAB panel.
+/// 游戏内 TAB 面板的本地化文案集合。
+#[allow(dead_code)]
 pub struct TabStrings {
     pub window_title: &'static str,
     pub tab_drivers: &'static str,
@@ -61,6 +71,7 @@ pub struct TabStrings {
 
 /// Return localized strings for the selected TAB language.
 /// 根据当前选择的语言返回 TAB 面板本地化文本。
+#[allow(dead_code)]
 pub fn tab_strings(lang: TabLanguage) -> TabStrings {
     match lang {
         TabLanguage::En => TabStrings {
