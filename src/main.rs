@@ -201,12 +201,19 @@ impl eframe::App for ClientApp {
                         }
                     });
                     ui.add_space(12.0);
-                    for (i, server) in self.settings.servers.iter().enumerate() {
+                    let servers = self.settings.servers.clone();
+                    let mut remove_index = None;
+                    for (i, server) in servers.iter().enumerate() {
                         ui.horizontal(|ui| {
                             ui.selectable_value(&mut self.selected, i, format!("{}  {}:{}", server.name, server.host, server.port));
                             if ui.button("Connect").clicked() { self.selected = i; self.connect(); }
-                            if ui.button("Remove").clicked() { self.settings.servers.remove(i); self.save(); }
+                            if ui.button("Remove").clicked() { remove_index = Some(i); }
                         });
+                    }
+                    if let Some(index) = remove_index {
+                        self.settings.servers.remove(index);
+                        self.selected = self.selected.min(self.settings.servers.len().saturating_sub(1));
+                        self.save();
                     }
                 }
                 2 => {
