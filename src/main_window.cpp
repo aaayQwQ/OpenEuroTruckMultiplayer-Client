@@ -254,7 +254,9 @@ MainWindow::MainWindow(QWidget *parent)
   });
 
   connect(socket_, &QTcpSocket::disconnected, this, [this]() {
-    setConnectionStatus(tr("Disconnected"));
+    const bool timedOut = connectionTimedOut_;
+    connectionTimedOut_ = false;
+    setConnectionStatus(timedOut ? tr("Connection timed out") : tr("Disconnected"));
     pingStatus_->setText(tr("Ping: --"));
     playerId_ = 0;
     tabHeld_ = false;
@@ -262,8 +264,10 @@ MainWindow::MainWindow(QWidget *parent)
     nearbyList_->clear();
     setNearbyPanelVisible(false);
     chatPanel_->hide();
-    appendChatLine(tr("The server connection was closed."));
-    writeLog("Server disconnected.");
+    appendChatLine(timedOut
+        ? tr("Connection timed out. Check the address and port.")
+        : tr("The server connection was closed."));
+    writeLog(timedOut ? "Connection attempt timed out." : "Server disconnected.");
   });
 
   connect(socket_, &QTcpSocket::errorOccurred, this,
@@ -760,6 +764,7 @@ void MainWindow::connectToServer(const ServerProfile &server)
     socket_->abort();
 
   const quint64 attempt = ++connectionAttempt_;
+  connectionTimedOut_ = false;
   activeServerName_ = server.name;
   activeHost_ = server.host;
   activePort_ = server.port;
@@ -778,8 +783,7 @@ void MainWindow::connectToServer(const ServerProfile &server)
     if (attempt == connectionAttempt_
         && socket_->state() == QAbstractSocket::ConnectingState)
       {
-        setConnectionStatus(tr("Connection timed out"));
-        appendChatLine(tr("Connection timed out. Check the address and port."));
+        connectionTimedOut_ = true;
         socket_->abort();
       }
   });
