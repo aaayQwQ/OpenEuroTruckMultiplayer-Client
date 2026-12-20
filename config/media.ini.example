@@ -1,0 +1,9 @@
+# Optional remote artwork shown in the client home banner.
+# 可选的主页面横幅远程图片。图片会按比例裁切显示，不会拉伸变形。
+
+[artwork]
+# Default: official ETS2 product artwork distributed through Steam CDN.
+image_url=https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/227300/header.jpg
+source_url=https://eurotrucksimulator2.com/
+
+# Replace image_url with a direct image URL hosted by SCS when a validated URL is available.
