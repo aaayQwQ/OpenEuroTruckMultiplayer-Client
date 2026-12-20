@@ -1,0 +1,39 @@
+name: Rust client build
+
+on:
+  push:
+    branches: [rust-v1.0.0]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build release client
+        run: cargo build --release
+      - name: Stage portable client
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/OpenEuroTruckMultiplayer-Client/config | Out-Null
+          Copy-Item target/release/oetm-client.exe dist/OpenEuroTruckMultiplayer-Client/
+          Set-Content -Encoding utf8 dist/OpenEuroTruckMultiplayer-Client/config/client.json '{"nickname":"Driver","game_dir":"","servers":[]}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OETM-Client-Rust-Windows-x64
+          path: dist/OpenEuroTruckMultiplayer-Client/
+          if-no-files-found: error
+          retention-days: 30
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev
+      - run: cargo check --release
