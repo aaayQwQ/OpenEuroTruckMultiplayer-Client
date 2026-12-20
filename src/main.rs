@@ -14,6 +14,7 @@ mod config;
 mod i18n;
 mod launcher;
 mod network;
+mod overlay_bridge;
 mod protocol;
 
 fn main() -> eframe::Result<()> {
