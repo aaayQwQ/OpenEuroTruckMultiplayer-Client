@@ -2,7 +2,6 @@
 //! OETM 桌面客户端：服务器管理、TCP 聊天、玩家列表与 ETS2 启动入口。
 
 use eframe::egui;
-use serde::{Deserialize, Serialize};
 use std::{
     fs,
     io::{Read, Write},
@@ -12,11 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Serialize, Deserialize)]
-struct ServerEntry { name: String, host: String, port: u16 }
-
-#[derive(Serialize, Deserialize, Default)]
-struct Settings { nickname: String, game_dir: String, servers: Vec<ServerEntry> }
+use crate::config::{self, ServerEntry, Settings};
 
 struct ClientApp {
     settings: Settings,
@@ -42,10 +37,7 @@ struct ClientApp {
 impl ClientApp {
     fn new() -> Self {
         let root = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("."));
-        let config = root.join("config/client.json");
-        let settings = fs::read_to_string(config).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| Settings {
-            nickname: "Driver".into(), game_dir: String::new(), servers: Vec::new()
-        });
+        let settings = config::load(&root);
         let settings = Settings { nickname: if settings.nickname.trim().is_empty() { "Driver".into() } else { settings.nickname }, ..settings };
         let game_dir_edit = settings.game_dir.clone();
         Self { settings, root, page: 0, selected: 0, name_edit: String::new(), host_edit: "127.0.0.1".into(),
@@ -55,9 +47,7 @@ impl ClientApp {
     }
 
     fn save_settings(&self) {
-        let dir = self.root.join("config");
-        let _ = fs::create_dir_all(&dir);
-        if let Ok(data) = serde_json::to_vec_pretty(&self.settings) { let _ = fs::write(dir.join("client.json"), data); }
+        config::save(&self.root, &self.settings);
     }
 
     fn send(&mut self, line: &str) {
