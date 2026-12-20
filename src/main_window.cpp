@@ -263,8 +263,8 @@ MainWindow::MainWindow(QWidget *parent)
   pingTimer_->setInterval(5000);
   connect(pingTimer_, &QTimer::timeout, this, [this]() {
     if (socket_->state() == QAbstractSocket::ConnectedState)
-      pingSentAt_ = pingClock_.elapsed();
-      sendProtocolLine("PING\t" + QString::number(pingSentAt_));
+      const qint64 sentAt = pingClock_.elapsed();
+      sendProtocolLine("PING\t" + QString::number(sentAt));
   });
   pingTimer_->start();
 
@@ -928,8 +928,8 @@ void MainWindow::executeChatCommand(const QString &command)
     }
   else if (action == "/ping")
     {
-      pingSentAt_ = pingClock_.elapsed();
-      sendProtocolLine("PING\t" + QString::number(pingSentAt_));
+      const qint64 sentAt = pingClock_.elapsed();
+      sendProtocolLine("PING\t" + QString::number(sentAt));
       appendChatLine(tr("Ping request sent."));
     }
   else if (action == "/server")
