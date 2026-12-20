@@ -8,6 +8,9 @@
 
 #include "main_window.hpp"
 
+#include <algorithm>
+#include <memory>
+
 #include <QApplication>
 #include <QBuffer>
 #include <QImageReader>
@@ -37,8 +40,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
-#include <QTimer>
-#include <memory>
 #include <QMouseEvent>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
