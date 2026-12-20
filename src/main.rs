@@ -256,7 +256,10 @@ impl eframe::App for ClientApp {
                 }
             }
         });
-        ctx.request_repaint_after(Duration::from_millis(50));
+        // Idle launcher sleeps; network sessions retain responsive polling.
+        // egui still wakes immediately for user input and window events.
+        let interval = if self.stream.is_some() { Duration::from_millis(100) } else { Duration::from_secs(1) };
+        ctx.request_repaint_after(interval);
     }
 }
 
