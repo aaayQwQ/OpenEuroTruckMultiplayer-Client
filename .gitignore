@@ -1,0 +1,8 @@
+# GNU Make build output
+/build/
+
+# Portable runtime files are intentionally local.
+# 便携运行数据保留在程序目录，不提交。
+/data/
+config/client.ini
+config/media.ini
