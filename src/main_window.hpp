@@ -10,6 +10,7 @@
 #define OETM_MAIN_WINDOW_HPP
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QMap>
 #include <QPixmap>
@@ -105,6 +106,8 @@ private:
   QMap<quint32, QString> players_;
   QByteArray receiveBuffer_;
   bool tabHeld_ = false;
+  qint64 pingSentAt_ = -1;
+  QElapsedTimer pingClock_;
 
   QStackedWidget *pages_ = nullptr;
   QTableWidget *serverTable_ = nullptr;
@@ -117,6 +120,7 @@ private:
   QLineEdit *nicknameEdit_ = nullptr;
   QLabel *connectionStatus_ = nullptr;
   QLabel *pingStatus_ = nullptr;
+  QLabel *serverCountLabel_ = nullptr;
   BannerWidget *banner_ = nullptr;
   QTcpSocket *socket_ = nullptr;
   QTimer *pingTimer_ = nullptr;
