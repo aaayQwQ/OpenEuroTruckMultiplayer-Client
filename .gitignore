@@ -6,3 +6,4 @@
 /data/
 config/client.ini
 config/media.ini
+\n# Staged portable package\n/dist/\n
