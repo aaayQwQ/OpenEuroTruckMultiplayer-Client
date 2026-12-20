@@ -1,13 +1,18 @@
 [package]
 name = "oetm-client"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Open Euro Truck Multiplayer launcher and game integration (pure Rust std, zero dependencies)"
+description = "Open Euro Truck Multiplayer launcher and official SCS Telemetry SDK plugin (pure Rust std, zero dependencies)"
 
 [[bin]]
 name = "oetm-client"
 path = "src/main.rs"
+
+[lib]
+name = "oetm_plugin"
+crate-type = ["cdylib"]
+path = "src/plugin.rs"
 
 # Strictly zero third-party dependencies — only Rust standard library (std) is allowed.
 # 严格零第三方依赖：仅使用 Rust 官方标准库（std）。

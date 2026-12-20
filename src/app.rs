@@ -3,13 +3,6 @@
 //
 // Copyright (C) 2026 Open Euro Truck Multiplayer Contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
-//
-// ZERO-DEPENDENCY DESIGN / 零依赖设计:
-// - Uses ONLY Rust's official standard library (`std`).
-// - No `eframe`, no `egui`, no `serde`, no `serde_json`, no third-party crates.
-// - Near 0.0% CPU usage: blocks on stdin events with zero polling loops.
-// - Cleanly writes `config/client.ini` and `data/overlay_state.json` for the
-//   in-game overlay plugin and launches ETS2 with strict online policy flags.
 
 use std::{
     env,
@@ -24,7 +17,7 @@ use crate::{
 };
 
 /// Synchronize the in-game overlay bridge snapshot (`data/overlay_state.json`).
-/// 同步写入供游戏内覆盖层读取的状态快照（`data/overlay_state.json`）。
+/// 同步写入供游戏内 SCS 插件读取的状态快照（`data/overlay_state.json`）。
 fn sync_overlay_snapshot(root: &PathBuf, settings: &config::Settings, net: &NetClient) {
     let drivers = net
         .sorted_drivers()
@@ -51,21 +44,19 @@ fn sync_overlay_snapshot(root: &PathBuf, settings: &config::Settings, net: &NetC
 }
 
 /// Entry point for the pure-std minimal launcher.
-/// 纯标准库极简启动器主循环：仅提供 Launcher 与 Exit 操作。
+/// 纯标准库极简启动器主循环：仅提供 Launcher 与 Exit，并支持首次自动引导填写 ETS2 路径。
 pub fn run() {
     let root = env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
 
-    let settings = config::load(&root);
-    // Ensure `config/client.ini` exists beside the executable on first run.
+    let mut settings = config::load(&root);
     config::save(&root, &settings);
 
     let mut net = NetClient::default();
     sync_overlay_snapshot(&root, &settings, &net);
 
-    // Support direct CLI flags (`--launch`, `--help`) for automation & shortcuts.
     let args: Vec<String> = env::args().collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
@@ -73,7 +64,8 @@ pub fn run() {
              Usage: oetm-client [--launch] [--help]\n\
              \n\
              Config file: config/client.ini\n\
-             Overlay state: data/overlay_state.json"
+             Overlay state: data/overlay_state.json\n\
+             SCS plugin: oetm_plugin.dll -> <ETS2>/bin/win_x64/plugins/"
         );
         return;
     }
@@ -88,10 +80,19 @@ pub fn run() {
     }
 
     let mod_count = launcher::count_local_mods();
+    let plugin_ready = root.join("oetm_plugin.dll").is_file();
     println!("=============================================================");
     println!("  OPEN EURO TRUCK MULTIPLAYER (Pure Rust std · Zero Deps)");
-    println!("  21:9 Banner Slot · SCS Artwork API");
+    println!("  21:9 Banner Slot · Official SCS Telemetry SDK ABI");
     println!("  Policy: Mods Forbidden · Mod Manager Hidden · SCS Convoy Off");
+    println!(
+        "  SCS Plugin DLL: {}",
+        if plugin_ready {
+            "Ready (auto-installs on launch)"
+        } else {
+            "Place oetm_plugin.dll beside oetm-client.exe"
+        }
+    );
     if mod_count > 0 {
         println!("  Warning: {} local mod file(s) found in Documents/mod", mod_count);
     }
@@ -111,6 +112,18 @@ pub fn run() {
             Ok(0) | Err(_) => break,
             Ok(_) => match line.trim().to_ascii_lowercase().as_str() {
                 "1" | "launcher" | "launch" => {
+                    if settings.game_dir.trim().is_empty() {
+                        print!("Enter ETS2 directory path: ");
+                        let _ = io::stdout().flush();
+                        let mut dir_input = String::new();
+                        if io::stdin().read_line(&mut dir_input).is_ok() {
+                            let cleaned = dir_input.trim().trim_matches('"').to_string();
+                            if !cleaned.is_empty() {
+                                settings.game_dir = cleaned;
+                                config::save(&root, &settings);
+                            }
+                        }
+                    }
                     sync_overlay_snapshot(&root, &settings, &net);
                     match launcher::launch_ets2(&settings.game_dir) {
                         Ok(msg) => {
@@ -119,7 +132,7 @@ pub fn run() {
                         }
                         Err(err) => {
                             eprintln!("{}", err);
-                            println!("Edit config/client.ini to set game_dir, then retry.");
+                            println!("Edit config/client.ini to update game_dir, then retry.");
                         }
                     }
                 }
