@@ -1,4 +1,5 @@
 name: Rust client build
+# CI source revision: 2026-12-20 settings-save fix
 
 on:
   push:
