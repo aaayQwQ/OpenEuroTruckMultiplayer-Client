@@ -9,6 +9,8 @@
 #include "main_window.hpp"
 
 #include <QApplication>
+#include <QAbstractSocket>
+#include <QElapsedTimer>
 #include <QAbstractItemView>
 #include <QColor>
 #include <QCoreApplication>
@@ -33,6 +35,8 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QTimer>
+#include <memory>
 #include <QMouseEvent>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -194,6 +198,7 @@ MainWindow::MainWindow(QWidget *parent)
   buildInterface();
 
   socket_ = new QTcpSocket(this);
+  pingClock_.start();
   connect(socket_, &QTcpSocket::connected, this, [this]() {
     setConnectionStatus(tr("Connected · sending handshake"));
     const QString safeNickname = cleanProtocolField(nickname_);
@@ -204,18 +209,29 @@ MainWindow::MainWindow(QWidget *parent)
 
   connect(socket_, &QTcpSocket::readyRead, this, [this]() {
     receiveBuffer_.append(socket_->readAll());
-    if (receiveBuffer_.size() > 65536)
-      {
-        writeLog("Input buffer exceeded limit; closing connection.");
-        socket_->abort();
-        return;
-      }
 
+    // Enforce the same 4096-byte line limit as the server before parsing.
+    // 在解析前执行与服务端一致的 4096 字节单行限制。
     for (;;)
       {
         const qsizetype newline = receiveBuffer_.indexOf('\n');
         if (newline < 0)
-          break;
+          {
+            if (receiveBuffer_.size() > 4096)
+              {
+                writeLog("Protocol line exceeded 4096 bytes; closing connection.");
+                socket_->abort();
+              }
+            break;
+          }
+
+        if (newline > 4096)
+          {
+            writeLog("Protocol line exceeded 4096 bytes; closing connection.");
+            socket_->abort();
+            return;
+          }
+
         QByteArray packet = receiveBuffer_.left(newline);
         receiveBuffer_.remove(0, newline + 1);
         if (packet.endsWith('\r'))
@@ -247,7 +263,8 @@ MainWindow::MainWindow(QWidget *parent)
   pingTimer_->setInterval(5000);
   connect(pingTimer_, &QTimer::timeout, this, [this]() {
     if (socket_->state() == QAbstractSocket::ConnectedState)
-      sendProtocolLine("PING\t" + QString::number(QDateTime::currentMSecsSinceEpoch()));
+      pingSentAt_ = pingClock_.elapsed();
+      sendProtocolLine("PING\t" + QString::number(pingSentAt_));
   });
   pingTimer_->start();
 
@@ -441,9 +458,9 @@ QWidget *MainWindow::buildHomePage()
   serverCard->setObjectName("panel");
   auto *serverLayout = new QVBoxLayout(serverCard);
   serverLayout->addWidget(makeMutedLabel(tr("YOUR SERVERS")));
-  auto *serverCount = new QLabel(QString::number(servers_.size()));
-  serverCount->setStyleSheet("font-size:28px;font-weight:700;");
-  serverLayout->addWidget(serverCount);
+  serverCountLabel_ = new QLabel(QString::number(servers_.size()));
+  serverCountLabel_->setStyleSheet("font-size:28px;font-weight:700;");
+  serverLayout->addWidget(serverCountLabel_);
   serverLayout->addWidget(makeMutedLabel(tr("Saved community endpoints")));
   cards->addWidget(serverCard, 1);
 
@@ -673,6 +690,8 @@ void MainWindow::refreshServerTable()
   if (!serverTable_)
     return;
   serverTable_->setRowCount(static_cast<int>(servers_.size()));
+  if (serverCountLabel_)
+    serverCountLabel_->setText(QString::number(servers_.size()));
   for (std::size_t index = 0; index < servers_.size(); ++index)
     {
       const auto &server = servers_[index];
@@ -747,6 +766,11 @@ void MainWindow::sendProtocolLine(const QString &line)
   if (socket_->state() != QAbstractSocket::ConnectedState)
     return;
   const QByteArray bytes = line.toUtf8() + '\n';
+  if (bytes.size() > 4097)
+    {
+      appendChatLine(tr("Message rejected: protocol line is too long."));
+      return;
+    }
   socket_->write(bytes);
 }
 
@@ -778,8 +802,13 @@ void MainWindow::handleServerLine(const QString &line)
     }
   else if (type == "PLAYER" && fields.size() >= 3)
     {
-      players_.insert(fields[1].toUInt(), fields[2]);
-      nearbyList_->addItem(QString("#%1  %2").arg(fields[1], fields[2]));
+      bool validId = false;
+      const quint32 id = fields[1].toUInt(&validId);
+      if (validId && id != 0)
+        {
+          players_.insert(id, fields[2]);
+          nearbyList_->addItem(QString("#%1  %2").arg(id).arg(fields[2]));
+        }
     }
   else if (type == "PLAYERS_END")
     {
@@ -820,9 +849,9 @@ void MainWindow::handleServerLine(const QString &line)
     {
       bool valid = false;
       const qint64 sentAt = fields[1].toLongLong(&valid);
-      if (valid)
-        pingStatus_->setText(tr("Ping: %1 ms").arg(
-            QDateTime::currentMSecsSinceEpoch() - sentAt));
+      const qint64 now = pingClock_.elapsed();
+      if (valid && sentAt >= 0 && sentAt <= now)
+        pingStatus_->setText(tr("Ping: %1 ms").arg(now - sentAt));
     }
   else if (type == "ERROR" && fields.size() >= 2)
     {
@@ -875,7 +904,8 @@ void MainWindow::executeChatCommand(const QString &command)
     }
   else if (action == "/ping")
     {
-      sendProtocolLine("PING\t" + QString::number(QDateTime::currentMSecsSinceEpoch()));
+      pingSentAt_ = pingClock_.elapsed();
+      sendProtocolLine("PING\t" + QString::number(pingSentAt_));
       appendChatLine(tr("Ping request sent."));
     }
   else if (action == "/server")
@@ -902,6 +932,17 @@ void MainWindow::setNearbyPanelVisible(bool visible)
 {
   if (!nearbyPanel_)
     return;
+
+  if (!visible && nearbyPanel_->isVisible())
+    {
+      QWidget *focus = QApplication::focusWidget();
+      const bool focusWasInPanel = focus
+          && (focus == nearbyPanel_ || nearbyPanel_->isAncestorOf(focus));
+      nearbyPanel_->hide();
+      if (focusWasInPanel)
+        setFocus(Qt::OtherFocusReason);
+      return;
+    }
 
   nearbyPanel_->setVisible(visible);
   if (visible)
@@ -966,6 +1007,15 @@ void MainWindow::keyReleaseEvent(QKeyEvent *event)
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
+  // A released TAB event can be lost when the user alt-tabs away.
+  // 切换窗口时可能收不到 TAB 松开事件，因此主动重置按键状态。
+  if (event->type() == QEvent::ApplicationDeactivate
+      || (watched == this && event->type() == QEvent::WindowDeactivate))
+    {
+      tabHeld_ = false;
+      setNearbyPanelVisible(false);
+    }
+
   QWidget *target = qobject_cast<QWidget *>(watched);
   if (!target || (target != this && !isAncestorOf(target)))
     return QMainWindow::eventFilter(watched, event);
@@ -1117,18 +1167,36 @@ void MainWindow::launchGame()
 void MainWindow::loadRemoteArtwork(const QString &url)
 {
   const QUrl imageUrl(url);
-  if (!imageUrl.isValid() || (imageUrl.scheme() != "https" && imageUrl.scheme() != "http"))
+  if (!imageUrl.isValid()
+      || (imageUrl.scheme() != "https" && imageUrl.scheme() != "http"))
     return;
 
   QNetworkRequest request(imageUrl);
   request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                        QNetworkRequest::NoLessSafeRedirectPolicy);
+
   QNetworkReply *reply = network_->get(request);
-  connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-    if (reply->error() == QNetworkReply::NoError && reply->bytesAvailable() < 12 * 1024 * 1024)
+  constexpr qsizetype maximumArtworkSize = 12 * 1024 * 1024;
+  auto imageData = std::make_shared<QByteArray>();
+
+  // Stream the image into a bounded buffer; do not trust a remote Content-Length.
+  // 图片采用有上限的流式读取，不信任远端提供的 Content-Length。
+  connect(reply, &QNetworkReply::readyRead, this, [reply, imageData]() {
+    imageData->append(reply->readAll());
+    if (imageData->size() > maximumArtworkSize)
+      reply->abort();
+  });
+
+  // Prevent an unreachable image host from keeping a request open forever.
+  // 远端图片服务器无响应时，12 秒后终止请求。
+  QTimer::singleShot(12000, reply, &QNetworkReply::abort);
+
+  connect(reply, &QNetworkReply::finished, this, [this, reply, imageData]() {
+    if (reply->error() == QNetworkReply::NoError
+        && imageData->size() <= maximumArtworkSize)
       {
         QPixmap artwork;
-        if (artwork.loadFromData(reply->readAll()))
+        if (artwork.loadFromData(*imageData))
           banner_->setArtwork(artwork);
       }
     reply->deleteLater();
