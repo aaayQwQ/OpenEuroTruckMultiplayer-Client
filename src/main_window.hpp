@@ -106,6 +106,7 @@ private:
   QMap<quint32, QString> players_;
   QByteArray receiveBuffer_;
   bool tabHeld_ = false;
+  bool connectionTimedOut_ = false;
   QElapsedTimer pingClock_;
   quint64 connectionAttempt_ = 0;
 
