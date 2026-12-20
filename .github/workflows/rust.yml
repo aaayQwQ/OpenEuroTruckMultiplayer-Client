@@ -1,9 +1,9 @@
 name: Rust client build
-# CI source revision: 2026-12-20 settings-save fix
+# OETM 1.0.1 development build
 
 on:
   push:
-    branches: [rust-v1.0.0]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -15,12 +15,12 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - name: Download source (SHA-256 repository compatible)
+      - name: Download source
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          Invoke-WebRequest -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" } -Uri "https://api.github.com/repos/aaayQwQ/OpenEuroTruckMultiplayer-Client/tarball/refs/heads/rust-v1.0.0" -OutFile source.tar.gz
+          Invoke-WebRequest -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/vnd.github+json" } -Uri "https://api.github.com/repos/aaayQwQ/OpenEuroTruckMultiplayer-Client/tarball/refs/heads/main" -OutFile source.tar.gz
           tar -xzf source.tar.gz --strip-components=1
           Remove-Item source.tar.gz
       - uses: dtolnay/rust-toolchain@stable
@@ -41,11 +41,11 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - name: Download source (SHA-256 repository compatible)
+      - name: Download source
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/aaayQwQ/OpenEuroTruckMultiplayer-Client/tarball/refs/heads/rust-v1.0.0" | tar -xz --strip-components=1
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/aaayQwQ/OpenEuroTruckMultiplayer-Client/tarball/refs/heads/main" | tar -xz --strip-components=1
       - uses: dtolnay/rust-toolchain@stable
-      - run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev
-      - run: cargo check --release
+      - name: Check release client
+        run: cargo check --release
