@@ -9,6 +9,7 @@
 #include "main_window.hpp"
 
 #include <QApplication>
+#include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
