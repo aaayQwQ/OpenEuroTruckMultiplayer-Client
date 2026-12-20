@@ -36,7 +36,7 @@ jobs:
           update: true
           install: >-
             mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-make
+            make
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-qt6-base
       - name: Build with Qt 6 MinGW and GNU Make
