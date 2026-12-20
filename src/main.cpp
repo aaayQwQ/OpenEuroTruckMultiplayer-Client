@@ -24,6 +24,9 @@ int main(int argc, char *argv[])
   parser.setApplicationDescription(
       "Open Euro Truck Multiplayer Client — portable Qt 6 desktop client");
   parser.addHelpOption();
+  const QCommandLineOption smokeTestOption(
+      "smoke-test", "Construct the main window without showing it (CI smoke test).");
+  parser.addOption(smokeTestOption);
   parser.process(application);
 
   // Keep portable user data beside the executable, not in the OS profile.
@@ -33,6 +36,9 @@ int main(int argc, char *argv[])
   QDir().mkpath(applicationDirectory + "/data");
 
   MainWindow window;
+  if (parser.isSet(smokeTestOption))
+    return 0;
+
   window.show();
   return application.exec();
 }
