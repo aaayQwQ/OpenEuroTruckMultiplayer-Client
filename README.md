@@ -16,7 +16,7 @@ Open Euro Truck Multiplayer 的跨平台 Qt 6 桌面客户端。
 - TAB shows the server player list while held; releasing TAB hides it.
 - Right-click interaction is accepted only while the TAB player panel is visible.
 - Y toggles the chat panel; basic slash commands are built in.
-- Portable configuration, artwork cache, and logs stay beside the executable.
+- Portable configuration and logs stay beside the executable. Remote artwork is streamed into a bounded in-memory buffer and is not cached to disk.
 
 ## Dependencies / 依赖
 
@@ -45,6 +45,8 @@ On Windows, use a MinGW-w64 Qt 6 kit and GNU Make. On Linux, install the Qt 6 Wi
 ```
 
 On first launch the application creates `config/client.ini`, `config/media.ini`, and `data/client.log` next to the executable. All user data remains inside that portable application directory.
+
+Run `make package` to stage a portable folder. Windows uses `windeployqt` (including the MinGW compiler runtime), and macOS uses `macdeployqt`. On Linux, `linuxdeployqt` is used when installed; otherwise the staged client requires Qt 6 Widgets/Network to be installed on the target system.
 
 ## First playable foundation / 第一阶段基础功能
 
