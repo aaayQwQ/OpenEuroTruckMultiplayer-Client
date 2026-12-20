@@ -108,6 +108,7 @@ private:
   bool tabHeld_ = false;
   qint64 pingSentAt_ = -1;
   QElapsedTimer pingClock_;
+  quint64 connectionAttempt_ = 0;
 
   QStackedWidget *pages_ = nullptr;
   QTableWidget *serverTable_ = nullptr;
