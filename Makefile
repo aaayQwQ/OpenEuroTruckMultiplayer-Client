@@ -52,7 +52,8 @@ $(BUILD_DIR)/%.o: src/%.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 check: $(TARGET)
-	QT_QPA_PLATFORM=offscreen $(TARGET) --help
+	$(TARGET) --help
+	QT_QPA_PLATFORM=offscreen $(TARGET) --smoke-test
 
 run: $(TARGET)
 	./$(TARGET)
