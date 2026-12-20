@@ -112,12 +112,13 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 static WORKER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 #[cfg(windows)]
+#[link(name = "user32")]
 extern "system" {
     fn GetAsyncKeyState(v_key: i32) -> i16;
 }
 
 /// Check edge-triggered TAB press on Windows without any third-party crate.
-/// 在 Windows 上通过纯系统 FFI 检测 TAB 键边沿触发（零第三方依赖）。
+/// 在 Windows 上通过纯系统 FFI（显式链接 user32.lib）检测 TAB 键边沿触发。
 #[cfg(windows)]
 fn poll_tab_pressed(was_down: &mut bool) -> bool {
     const VK_TAB: i32 = 0x09;
@@ -162,8 +163,8 @@ fn json_escape(input: &str) -> String {
     out
 }
 
-/// Resolve the plugin's working root directory (`oetm_data` beside ETS2 binary or current dir).
-/// 解析插件运行数据目录（优先使用游戏 `bin/win_x64/plugins` 上层或当前目录）。
+/// Resolve the plugin's working root directory (`OETM_ROOT` or executable folder).
+/// 解析插件运行数据目录（优先使用启动器传入的 `OETM_ROOT`）。
 fn resolve_root() -> PathBuf {
     std::env::var_os("OETM_ROOT")
         .map(PathBuf::from)
@@ -291,8 +292,6 @@ fn plugin_worker() {
             dirty = true;
         }
 
-        // Lazy reconnect attempt at most once every 5 seconds to save CPU.
-        // 最多每 5 秒尝试一次重连，避免空转占用 CPU。
         if stream.is_none() && last_connect_try.elapsed() >= Duration::from_secs(5) {
             last_connect_try = Instant::now();
             if let Ok(mut addrs) = endpoint.to_socket_addrs() {
@@ -452,8 +451,6 @@ fn plugin_worker() {
             );
         }
 
-        // Sleep 50ms (20 Hz) for ultra-low CPU usage (< 0.1% on modern CPUs).
-        // 休眠 50ms（20 Hz），确保游戏内后台插件 CPU 占用极低。
         thread::sleep(Duration::from_millis(50));
     }
 
