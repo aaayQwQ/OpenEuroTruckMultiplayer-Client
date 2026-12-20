@@ -26,10 +26,11 @@ SOURCES := src/main.cpp src/main_window.cpp
 OBJECTS := $(SOURCES:src/%.cpp=$(BUILD_DIR)/%.o)
 DEPENDS := $(OBJECTS:.o=.d)
 
+PACKAGE_DIR := dist/OpenEuroTruckMultiplayer-Client
 PREFIX ?= /usr/local
 DESTDIR ?=
 
-.PHONY: all clean distclean check install uninstall run
+.PHONY: all clean distclean check install uninstall run package
 
 all: $(TARGET)
 
@@ -41,10 +42,23 @@ $(BUILD_DIR)/%.o: src/%.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 check: $(TARGET)
-	$(TARGET) --help
+	QT_QPA_PLATFORM=offscreen $(TARGET) --help
 
 run: $(TARGET)
 	./$(TARGET)
+
+# Stage a portable application directory. Qt runtime deployment is handled
+# by the matching platform tool when it is available (windeployqt/macdeployqt).
+# 整理便携目录；若平台部署工具存在，则一并复制 Qt 运行库。
+package: $(TARGET)
+	rm -rf "$(PACKAGE_DIR)"
+	mkdir -p "$(PACKAGE_DIR)/config" "$(PACKAGE_DIR)/data"
+	cp $(TARGET) "$(PACKAGE_DIR)/"
+	cp config/client.ini.example "$(PACKAGE_DIR)/config/client.ini"
+	cp config/media.ini.example "$(PACKAGE_DIR)/config/media.ini"
+	printf '[Paths]\nPlugins=plugins\n' > "$(PACKAGE_DIR)/qt.conf"
+	if command -v windeployqt >/dev/null 2>&1; then windeployqt --no-translations "$(PACKAGE_DIR)/$(PROGRAM).exe"; fi
+	if command -v macdeployqt >/dev/null 2>&1; then macdeployqt "$(PACKAGE_DIR)/$(PROGRAM).app"; fi
 
 install: $(TARGET)
 	install -d "$(DESTDIR)$(PREFIX)/bin"
