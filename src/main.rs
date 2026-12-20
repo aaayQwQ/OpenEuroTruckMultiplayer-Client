@@ -54,7 +54,7 @@ impl ClientApp {
             last_ping: Instant::now(), ping: "--".into(), game_dir_edit }
     }
 
-    fn save(&self) {
+    fn save_settings(&self) {
         let dir = self.root.join("config");
         let _ = fs::create_dir_all(&dir);
         if let Ok(data) = serde_json::to_vec_pretty(&self.settings) { let _ = fs::write(dir.join("client.json"), data); }
@@ -195,7 +195,7 @@ impl eframe::App for ClientApp {
                             if let Ok(port) = self.port_edit.parse::<u16>() {
                                 if port > 0 && !self.host_edit.trim().is_empty() {
                                     self.settings.servers.push(ServerEntry { name: if self.name_edit.trim().is_empty() { self.host_edit.clone() } else { self.name_edit.clone() }, host: self.host_edit.trim().into(), port });
-                                    self.save();
+                                    self.save_settings();
                                 }
                             }
                         }
@@ -213,14 +213,14 @@ impl eframe::App for ClientApp {
                     if let Some(index) = remove_index {
                         self.settings.servers.remove(index);
                         self.selected = self.selected.min(self.settings.servers.len().saturating_sub(1));
-                        self.save();
+                        self.save_settings();
                     }
                 }
                 2 => {
                     ui.horizontal(|ui| { ui.label("Nickname"); ui.text_edit_singleline(&mut self.settings.nickname); });
                     ui.horizontal(|ui| { ui.label("ETS2 directory"); ui.text_edit_singleline(&mut self.game_dir_edit); });
                     ui.horizontal(|ui| {
-                        if ui.button("Use directory").clicked() { self.settings.game_dir = self.game_dir_edit.clone(); self.save(); }
+                        if ui.button("Use directory").clicked() { self.settings.game_dir = self.game_dir_edit.clone(); self.save_settings(); }
                         if ui.button("Launch ETS2").clicked() { self.settings.game_dir = self.game_dir_edit.clone(); self.launch_game(); }
                     });
                     ui.label("Configuration is stored beside the executable.");
