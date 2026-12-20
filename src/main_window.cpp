@@ -9,6 +9,13 @@
 #include "main_window.hpp"
 
 #include <QApplication>
+#include <QAbstractItemView>
+#include <QColor>
+#include <QCoreApplication>
+#include <QEvent>
+#include <QFont>
+#include <QSizePolicy>
+#include <QStringList>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDialog>
@@ -221,6 +228,7 @@ MainWindow::MainWindow(QWidget *parent)
     setConnectionStatus(tr("Disconnected"));
     pingStatus_->setText(tr("Ping: --"));
     playerId_ = 0;
+    tabHeld_ = false;
     players_.clear();
     nearbyList_->clear();
     setNearbyPanelVisible(false);
@@ -309,8 +317,19 @@ void MainWindow::loadSettings()
   QDir().mkpath(applicationDirectory() + "/config");
   QDir().mkpath(applicationDirectory() + "/data");
 
+  const bool firstRun = !QFileInfo::exists(configFilePath());
   QSettings settings(configFilePath(), QSettings::IniFormat);
   settings.setFallbacksEnabled(false);
+  if (firstRun)
+    {
+      // Create a real INI file on first launch, not only in memory.
+      // 首次启动时创建实际 INI 文件，而不只是使用内存默认值。
+      settings.setValue("profile/nickname", "Driver");
+      settings.setValue("game/directory", "");
+      settings.beginWriteArray("servers", 0);
+      settings.endArray();
+      settings.sync();
+    }
   nickname_ = settings.value("profile/nickname", "Driver").toString();
   gameDirectory_ = settings.value("game/directory", "").toString();
 
@@ -594,7 +613,7 @@ QWidget *MainWindow::buildSessionPage()
   nearbyPanel_ = new QFrame();
   nearbyPanel_->setObjectName("panel");
   auto *nearbyLayout = new QVBoxLayout(nearbyPanel_);
-  auto *nearbyTitle = new QLabel(tr("Players on this server"));
+  auto *nearbyTitle = new QLabel(tr("Online players"));
   nearbyTitle->setStyleSheet("font-weight:650;");
   nearbyLayout->addWidget(nearbyTitle);
   nearbyList_ = new QListWidget();
