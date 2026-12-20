@@ -154,10 +154,21 @@ impl ClientApp {
 impl eframe::App for ClientApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_network();
-        let tab_down = ctx.input(|i| i.key_down(egui::Key::Tab));
-        self.tab_visible = self.page == 3 && tab_down && self.stream.is_some();
-        if ctx.input(|i| i.key_pressed(egui::Key::Y)) && self.page == 3 { self.chat_visible = !self.chat_visible; }
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) { self.chat_visible = false; }
+        // TAB is an edge-triggered global OETM UI toggle; holding it never repeats.
+        // TAB 是 OETM 游戏内界面的总开关，按键边沿触发，按住不会反复切换。
+        if self.page == 3 && self.stream.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Tab)) {
+            self.tab_visible = !self.tab_visible;
+            if !self.tab_visible {
+                self.chat_visible = false;
+            }
+        }
+        // Y opens/closes chat. ESC is deliberately not the UI visibility toggle.
+        if self.page == 3 && ctx.input(|i| i.key_pressed(egui::Key::Y)) {
+            self.chat_visible = !self.chat_visible;
+            if self.chat_visible {
+                self.tab_visible = true;
+            }
+        }
 
         egui::SidePanel::left("navigation").resizable(false).default_width(190.0).show(ctx, |ui| {
             ui.add_space(18.0);
